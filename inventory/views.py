@@ -14,7 +14,10 @@ from datetime import date
 from .forms import ProductForm, SupplierForm, ReturnForm, SignUpForm
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.decorators import login_required, user_passes_test
-
+from .models import SyntheticSale
+from django.db.models import Sum, Count
+from django.db.models.functions import TruncMonth
+from decimal import Decimal
 
 LOGIN_URL = 'login'
 
@@ -120,6 +123,19 @@ def income_report(request):
     
     # You can add more complex filtering/aggregation here if needed
     # For example, income by month, by product, etc.
+
+    # Evolução mensal das vendas sintéticas (histórico de demonstração)
+    monthly_sales = list(
+        SyntheticSale.objects
+        .annotate(mes=TruncMonth("sale_date"))
+        .values("mes")
+        .annotate(
+            faturamento=Sum("total_price"),
+            unidades=Sum("quantity"),
+            numero_vendas=Count("id"),
+        )
+        .order_by("mes")
+    )
 
     context = {
         'purchases': purchases,
@@ -322,3 +338,118 @@ def view_barcode(request, pk):
     response = HttpResponse(content_type='image/png')
     ean.write(response)
     return response
+
+
+@admin_required
+def intelligence_dashboard(request):
+    today = timezone.now().date()
+    next_seven_days = today + timedelta(days=7)
+
+    products = Product.objects.all()
+
+    total_products = products.count()
+    total_units = sum(product.quantity for product in products)
+
+    inventory_value = sum(
+        (product.price * product.quantity for product in products),
+        start=0
+    )
+
+    low_stock_products = [
+        product for product in products
+        if product.is_low_stock and not product.is_expired()
+    ]
+
+    expired_products = products.filter(expiry_date__lt=today)
+
+    expiring_products = products.filter(
+        expiry_date__range=(today, next_seven_days)
+    )
+
+    reorder_suggestions = []
+
+    for product in low_stock_products:
+        target_stock = product.low_stock_threshold * 2
+        suggested_quantity = max(0, target_stock - product.quantity)
+
+        reorder_suggestions.append({
+            'product': product,
+            'suggested_quantity': suggested_quantity,
+        })
+
+
+    # Classificação ABC baseada no faturamento sintético
+    from django.db.models import Sum
+    from decimal import Decimal
+
+    abc_data = list(
+        SyntheticSale.objects
+        .values("product__id", "product__name")
+        .annotate(faturamento=Sum("total_price"))
+        .order_by("-faturamento")
+    )
+
+    faturamento_total = sum(
+        (item["faturamento"] for item in abc_data),
+        Decimal("0.00")
+    )
+
+    acumulado = Decimal("0.00")
+
+    for item in abc_data:
+        acumulado += item["faturamento"]
+
+        participacao = (
+            item["faturamento"] / faturamento_total * 100
+            if faturamento_total else Decimal("0")
+        )
+
+        percentual_acumulado = (
+            acumulado / faturamento_total * 100
+            if faturamento_total else Decimal("0")
+        )
+
+        if percentual_acumulado <= 80:
+            classe = "A"
+        elif percentual_acumulado - participacao < 95:
+            classe = "B"
+        else:
+            classe = "C"
+
+        item["participacao"] = round(participacao, 2)
+        item["percentual_acumulado"] = round(percentual_acumulado, 2)
+        item["classe"] = classe
+
+    # Evolução mensal das vendas sintéticas (histórico de demonstração)
+    monthly_sales = list(
+        SyntheticSale.objects
+        .annotate(mes=TruncMonth("sale_date"))
+        .values("mes")
+        .annotate(
+            faturamento=Sum("total_price"),
+            unidades=Sum("quantity"),
+            numero_vendas=Count("id"),
+        )
+        .order_by("mes")
+    )
+
+    context = {
+        'total_products': total_products,
+        'total_units': total_units,
+        'inventory_value': inventory_value,
+        'low_stock_count': len(low_stock_products),
+        'expired_count': expired_products.count(),
+        'expiring_count': expiring_products.count(),
+        'low_stock_products': low_stock_products,
+        'expired_products': expired_products,
+        'expiring_products': expiring_products,
+        'reorder_suggestions': reorder_suggestions,
+        'abc_data': abc_data,
+        'monthly_sales': monthly_sales,
+    }
+
+    return render(
+        request,
+        'inventory/intelligence_dashboard.html',
+        context
+    )

@@ -28,3 +28,12 @@ barcodes/
 
 # Static files (collected)
 staticfiles/
+
+# Local virtual environments
+venv_novo/
+
+# Local databases and backups
+*.sqlite3
+*.sqlite3-journal
+inventory/views_seguranca.py
+inventory/views_seguranca.py

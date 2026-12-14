@@ -81,3 +81,40 @@ class Return(models.Model):
 
     def __str__(self):
         return f"Return of {self.quantity} x {self.product.name} by {self.customer.username}"
+
+
+class SyntheticSale(models.Model):
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="synthetic_sales"
+    )
+    quantity = models.PositiveIntegerField()
+    unit_price = models.DecimalField(max_digits=10, decimal_places=2)
+    total_price = models.DecimalField(max_digits=12, decimal_places=2)
+    sale_date = models.DateTimeField(db_index=True)
+    is_synthetic = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"Venda simulada: {self.product.name} - {self.quantity} unidades"
+
+
+class SyntheticStockMovement(models.Model):
+    MOVEMENT_TYPES = [
+        ("IN", "Entrada"),
+        ("OUT", "Saída"),
+    ]
+
+    product = models.ForeignKey(
+        Product,
+        on_delete=models.CASCADE,
+        related_name="synthetic_stock_movements"
+    )
+    movement_type = models.CharField(max_length=3, choices=MOVEMENT_TYPES)
+    quantity = models.PositiveIntegerField()
+    movement_date = models.DateTimeField(db_index=True)
+    description = models.CharField(max_length=200, blank=True)
+    is_synthetic = models.BooleanField(default=True)
+
+    def __str__(self):
+        return f"{self.get_movement_type_display()} - {self.product.name}: {self.quantity}"

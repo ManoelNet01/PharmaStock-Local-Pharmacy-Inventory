@@ -37,4 +37,10 @@ urlpatterns = [
     path('shop/', views.customer_product_list, name='customer_product_list'),
     path('buy/<int:pk>/', views.purchase_product, name='purchase_product'),
     path('checkout/', views.checkout, name='checkout'),
+
+    path(
+    'intelligence/',
+    views.intelligence_dashboard,
+    name='intelligence_dashboard'
+),
 ]
